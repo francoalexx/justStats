@@ -1,0 +1,35 @@
+{
+  "scoreboard": {
+    "gameDate": "2025-11-15",
+    "leagueId": "00",
+    "leagueName": "National Basketball Association",
+    "games": [
+      {
+        "gameId": "0022500123",
+        "gameCode": "20251115/BOSLAL",
+        "gameStatus": 3,
+        "gameStatusText": "Final",
+        "gameTimeUTC": "2025-11-16T03:00:00Z",
+        "arena": {
+          "arenaName": "Crypto.com Arena",
+          "arenaCity": "Los Angeles",
+          "arenaState": "CA"
+        },
+        "homeTeam": {
+          "teamId": 1610612747,
+          "teamName": "Lakers",
+          "teamCity": "Los Angeles",
+          "teamTricode": "LAL",
+          "score": 112
+        },
+        "awayTeam": {
+          "teamId": 1610612738,
+          "teamName": "Celtics",
+          "teamCity": "Boston",
+          "teamTricode": "BOS",
+          "score": 108
+        }
+      }
+    ]
+  }
+}

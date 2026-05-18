@@ -1,0 +1,379 @@
+// JustStats — Prisma schema (Phase 1, NBA only)
+// Single shared tables with `league` discriminator + typed columns + JSONB extra_stats.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =====================================================
+// Auth (NextAuth v4 shape — Google provider only)
+// =====================================================
+
+model User {
+  id            String           @id @default(cuid())
+  name          String?
+  email         String?          @unique
+  emailVerified DateTime?        @map("email_verified")
+  image         String?
+  createdAt     DateTime         @default(now()) @map("created_at")
+  accounts      Account[]
+  sessions      Session[]
+  savedSearches SavedSearch[]
+  favPlayers    FavoritePlayer[]
+  favTeams      FavoriteTeam[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// =====================================================
+// User-scoped data
+// =====================================================
+
+model SavedSearch {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  query      String
+  parsedJson Json     @map("parsed_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("saved_searches")
+}
+
+model FavoritePlayer {
+  userId   String @map("user_id")
+  playerId String @map("player_id")
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, playerId])
+  @@map("favorite_players")
+}
+
+model FavoriteTeam {
+  userId String @map("user_id")
+  teamId String @map("team_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([userId, teamId])
+  @@map("favorite_teams")
+}
+
+// =====================================================
+// League / sport entities
+// =====================================================
+
+model League {
+  id      String   @id @default(cuid())
+  code    String   @unique // "NBA"
+  name    String
+  colors  Json?
+  teams   Team[]
+  players Player[]
+  seasons Season[]
+  games   Game[]
+
+  @@map("leagues")
+}
+
+model Team {
+  id           String         @id @default(cuid())
+  leagueId     String         @map("league_id")
+  nbaApiId     BigInt         @unique @map("nba_api_id")
+  name         String
+  abbreviation String
+  city         String
+  conference   String?
+  division     String?
+  logoUrl      String?        @map("logo_url")
+  slug         String
+  league       League         @relation(fields: [leagueId], references: [id])
+  players      Player[]       @relation("CurrentTeam")
+  homeGames    Game[]         @relation("HomeTeam")
+  awayGames    Game[]         @relation("AwayTeam")
+  gameLogs     PlayerGameLog[]
+  oppLogs      PlayerGameLog[] @relation("Opponent")
+  teamLogs     TeamGameLog[]
+  oppTeamLogs  TeamGameLog[]   @relation("TeamOpponent")
+  seasonAvgs   PlayerSeasonAverage[]
+  standings    Standing[]
+  favorites    FavoriteTeam[]
+
+  @@unique([leagueId, slug])
+  @@index([leagueId, name])
+  @@index([leagueId, city])
+  @@map("teams")
+}
+
+model Player {
+  id            String                @id @default(cuid())
+  leagueId      String                @map("league_id")
+  nbaApiId      BigInt                @unique @map("nba_api_id")
+  firstName     String                @map("first_name")
+  lastName      String                @map("last_name")
+  fullName      String                @map("full_name")
+  slug          String
+  position      String?
+  heightInches  Int?                  @map("height_inches")
+  weightLbs     Int?                  @map("weight_lbs")
+  birthDate     DateTime?             @map("birth_date")
+  college       String?
+  draftYear     Int?                  @map("draft_year")
+  draftPick     Int?                  @map("draft_pick")
+  active        Boolean               @default(true)
+  headshotUrl   String?               @map("headshot_url")
+  currentTeamId String?               @map("current_team_id")
+  league        League                @relation(fields: [leagueId], references: [id])
+  currentTeam   Team?                 @relation("CurrentTeam", fields: [currentTeamId], references: [id])
+  gameLogs      PlayerGameLog[]
+  seasonAvgs    PlayerSeasonAverage[]
+  career        PlayerCareerStats?
+  favorites     FavoritePlayer[]
+
+  @@unique([leagueId, slug])
+  @@index([leagueId, fullName])
+  @@index([active, leagueId])
+  @@map("players")
+}
+
+model Season {
+  id         String   @id @default(cuid())
+  leagueId   String   @map("league_id")
+  year       String // "2025-26"
+  seasonType String   @map("season_type") // "Regular" | "Playoffs" | "PreSeason"
+  startDate  DateTime @map("start_date")
+  endDate    DateTime @map("end_date")
+  league     League   @relation(fields: [leagueId], references: [id])
+  games      Game[]
+  seasonAvgs PlayerSeasonAverage[]
+  teamLogs   TeamGameLog[]
+  standings  Standing[]
+
+  @@unique([leagueId, year, seasonType])
+  @@map("seasons")
+}
+
+model Game {
+  id             String          @id @default(cuid())
+  leagueId       String          @map("league_id")
+  seasonId       String          @map("season_id")
+  date           DateTime
+  homeTeamId     String          @map("home_team_id")
+  awayTeamId     String          @map("away_team_id")
+  homeScore      Int?            @map("home_score")
+  awayScore      Int?            @map("away_score")
+  nbaApiGameId   String          @unique @map("nba_api_game_id")
+  status         String // "Scheduled" | "InProgress" | "Final"
+  arena          String?
+  league         League          @relation(fields: [leagueId], references: [id])
+  season         Season          @relation(fields: [seasonId], references: [id])
+  homeTeam       Team            @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam       Team            @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  playerGameLogs PlayerGameLog[]
+  teamGameLogs   TeamGameLog[]
+
+  @@index([seasonId, date])
+  @@index([homeTeamId, date])
+  @@index([awayTeamId, date])
+  @@map("games")
+}
+
+model PlayerGameLog {
+  id         String   @id @default(cuid())
+  playerId   String   @map("player_id")
+  gameId     String   @map("game_id")
+  teamId     String   @map("team_id")
+  opponentId String   @map("opponent_id")
+  seasonId   String   @map("season_id")
+  gameDate   DateTime @map("game_date")
+  homeAway   String   @map("home_away") // "H" | "A"
+  min        Int?
+  pts        Int      @default(0)
+  reb        Int      @default(0)
+  ast        Int      @default(0)
+  stl        Int      @default(0)
+  blk        Int      @default(0)
+  tov        Int      @default(0)
+  fgm        Int      @default(0)
+  fga        Int      @default(0)
+  fgPct      Float?   @map("fg_pct")
+  fg3m       Int      @default(0)
+  fg3a       Int      @default(0)
+  fg3Pct     Float?   @map("fg3_pct")
+  ftm        Int      @default(0)
+  fta        Int      @default(0)
+  ftPct      Float?   @map("ft_pct")
+  oreb       Int      @default(0)
+  dreb       Int      @default(0)
+  pf         Int      @default(0)
+  plusMinus  Int?     @map("plus_minus")
+  extraStats Json?    @map("extra_stats")
+  player     Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  game       Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  team       Team     @relation(fields: [teamId], references: [id])
+  opponent   Team     @relation("Opponent", fields: [opponentId], references: [id])
+
+  @@unique([playerId, gameId])
+  @@index([playerId, gameDate(sort: Desc)])
+  @@index([opponentId, playerId])
+  @@index([seasonId, playerId])
+  @@map("player_game_logs")
+}
+
+model TeamGameLog {
+  id         String   @id @default(cuid())
+  teamId     String   @map("team_id")
+  gameId     String   @map("game_id")
+  opponentId String   @map("opponent_id")
+  seasonId   String   @map("season_id")
+  gameDate   DateTime @map("game_date")
+  homeAway   String   @map("home_away")
+  pts        Int      @default(0)
+  ptsAllowed Int      @default(0) @map("pts_allowed")
+  won        Boolean
+  reb        Int      @default(0)
+  ast        Int      @default(0)
+  tov        Int      @default(0)
+  fgPct      Float?   @map("fg_pct")
+  fg3Pct     Float?   @map("fg3_pct")
+  ftPct      Float?   @map("ft_pct")
+  extraStats Json?    @map("extra_stats")
+  team       Team     @relation(fields: [teamId], references: [id])
+  opponent   Team     @relation("TeamOpponent", fields: [opponentId], references: [id])
+  game       Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  season     Season   @relation(fields: [seasonId], references: [id])
+
+  @@unique([teamId, gameId])
+  @@index([teamId, gameDate])
+  @@index([seasonId, teamId])
+  @@map("team_game_logs")
+}
+
+model PlayerSeasonAverage {
+  id        String  @id @default(cuid())
+  playerId  String  @map("player_id")
+  seasonId  String  @map("season_id")
+  teamId    String? @map("team_id")
+  gp        Int
+  mpg       Float
+  ppg       Float
+  rpg       Float
+  apg       Float
+  spg       Float
+  bpg       Float
+  topg      Float
+  fgPct     Float?  @map("fg_pct")
+  fg3Pct    Float?  @map("fg3_pct")
+  ftPct     Float?  @map("ft_pct")
+  tsPct     Float?  @map("ts_pct")
+  per       Float?
+  extra     Json?
+  player    Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  season    Season  @relation(fields: [seasonId], references: [id])
+  team      Team?   @relation(fields: [teamId], references: [id])
+
+  @@unique([playerId, seasonId])
+  @@index([seasonId, ppg(sort: Desc)])
+  @@map("player_season_averages")
+}
+
+model PlayerCareerStats {
+  playerId  String @id @map("player_id")
+  gp        Int
+  ptsTotal  Int    @map("pts_total")
+  rebTotal  Int    @map("reb_total")
+  astTotal  Int    @map("ast_total")
+  stlTotal  Int    @map("stl_total")
+  blkTotal  Int    @map("blk_total")
+  fg3mTotal Int    @map("fg3m_total")
+  perGame   Json   @map("per_game")
+  player    Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@map("player_career_stats")
+}
+
+model Standing {
+  id        String  @id @default(cuid())
+  seasonId  String  @map("season_id")
+  teamId    String  @map("team_id")
+  wins      Int
+  losses    Int
+  pct       Float
+  gb        Float?
+  confRank  Int?    @map("conf_rank")
+  divRank   Int?    @map("div_rank")
+  last10    String? @map("last_10")
+  streak    String?
+  season    Season  @relation(fields: [seasonId], references: [id])
+  team      Team    @relation(fields: [teamId], references: [id])
+
+  @@unique([seasonId, teamId])
+  @@index([seasonId, confRank])
+  @@map("standings")
+}
+
+// =====================================================
+// Caching / observability
+// =====================================================
+
+model SearchCache {
+  queryHash       String   @id @map("query_hash")
+  normalizedQuery String   @map("normalized_query")
+  parsedJson      Json     @map("parsed_json")
+  responseJson    Json     @map("response_json")
+  hitCount        Int      @default(1) @map("hit_count")
+  expiresAt       DateTime @map("expires_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("search_cache")
+}

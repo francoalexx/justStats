@@ -20,6 +20,8 @@ build/
 # Python / ETL
 etl/.venv/
 etl/venv/
+.venv/
+venv/
 __pycache__/
 *.pyc
 *.pyo
